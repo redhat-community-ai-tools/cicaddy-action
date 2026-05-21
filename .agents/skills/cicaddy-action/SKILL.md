@@ -236,7 +236,7 @@ TOCTOU bypasses.
 - uses: redhat-community-ai-tools/cicaddy-action@v0.7.0
   with:
     ai_provider: gemini
-    ai_model: gemini-3-flash-preview
+    ai_model: gemini-3.5-flash
     ai_api_key: ${{ secrets.AI_API_KEY }}
     task_file: tasks/pr_review.yml
     post_pr_comment: 'true'
@@ -252,7 +252,7 @@ file and use `uv run cicaddy run --env-file <file>`.
 ```bash
 # AI Provider
 AI_PROVIDER=gemini
-AI_MODEL=gemini-3-flash-preview
+AI_MODEL=gemini-3.5-flash
 GEMINI_API_KEY=<key>
 
 # GitHub Configuration
@@ -406,7 +406,7 @@ Or inline via `DELEGATION_AGENTS` JSON env var.
 - uses: redhat-community-ai-tools/cicaddy-action@main
   with:
     ai_provider: gemini
-    ai_model: gemini-3-flash-preview
+    ai_model: gemini-3.5-flash
     ai_api_key: ${{ secrets.AI_API_KEY }}
     task_file: tasks/pr_review.yml
     post_pr_comment: 'true'
@@ -419,7 +419,7 @@ Or inline via `DELEGATION_AGENTS` JSON env var.
 ```bash
 # .env.my-review
 AI_PROVIDER=gemini
-AI_MODEL=gemini-3-flash-preview
+AI_MODEL=gemini-3.5-flash
 GEMINI_API_KEY=<key>
 GITHUB_TOKEN=<token>
 GITHUB_REPOSITORY=owner/repo

@@ -20,7 +20,7 @@ Add `delegation_mode` and `max_sub_agents` inputs:
 - uses: redhat-community-ai-tools/cicaddy-action@main
   with:
     ai_provider: gemini
-    ai_model: gemini-3-flash-preview
+    ai_model: gemini-3.5-flash
     ai_api_key: ${{ secrets.AI_API_KEY }}
     task_file: tasks/pr_review.yml
     post_pr_comment: 'true'

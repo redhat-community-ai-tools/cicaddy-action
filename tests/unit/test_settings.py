@@ -207,7 +207,7 @@ class TestSettingsValidation:
         """GOOGLE_CLOUD_PROJECT is passed through to settings."""
         env = {
             "AI_PROVIDER": "gemini-vertex",
-            "AI_MODEL": "gemini-3-flash-preview",
+            "AI_MODEL": "gemini-3.5-flash",
             "GOOGLE_CLOUD_PROJECT": "my-gcp-project",
             "GOOGLE_CLOUD_LOCATION": "us-central1",
             "MCP_SERVERS_CONFIG": "[]",
@@ -223,7 +223,7 @@ class TestSettingsValidation:
         """GOOGLE_CLOUD_LOCATION defaults to 'global' when not set."""
         env = {
             "AI_PROVIDER": "gemini-vertex",
-            "AI_MODEL": "gemini-3-flash-preview",
+            "AI_MODEL": "gemini-3.5-flash",
             "GOOGLE_CLOUD_PROJECT": "my-gcp-project",
             "MCP_SERVERS_CONFIG": "[]",
         }
@@ -239,7 +239,7 @@ class TestSettingsValidation:
         """GOOGLE_CLOUD_PROJECT absent results in None."""
         env = {
             "AI_PROVIDER": "gemini",
-            "AI_MODEL": "gemini-3-flash-preview",
+            "AI_MODEL": "gemini-3.5-flash",
             "MCP_SERVERS_CONFIG": "[]",
         }
         with patch.dict(os.environ, env, clear=False):
@@ -254,7 +254,7 @@ class TestSettingsValidation:
         """Empty string GOOGLE_CLOUD_PROJECT is not passed through."""
         env = {
             "AI_PROVIDER": "gemini",
-            "AI_MODEL": "gemini-3-flash-preview",
+            "AI_MODEL": "gemini-3.5-flash",
             "GOOGLE_CLOUD_PROJECT": "",
             "MCP_SERVERS_CONFIG": "[]",
         }

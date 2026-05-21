@@ -8,7 +8,7 @@ cicaddy-action supports multiple AI providers. This guide covers provider-specif
 - uses: redhat-community-ai-tools/cicaddy-action@main
   with:
     ai_provider: gemini
-    ai_model: gemini-3-flash-preview
+    ai_model: gemini-3.5-flash
     ai_api_key: ${{ secrets.GEMINI_API_KEY }}
 ```
 
@@ -170,7 +170,7 @@ jobs:
       - uses: redhat-community-ai-tools/cicaddy-action@main
         with:
           ai_provider: gemini-vertex
-          ai_model: gemini-3-flash-preview
+          ai_model: gemini-3.5-flash
           google_cloud_project: ${{ vars.GCP_PROJECT_ID }}
           task_file: tasks/pr_review.yml
           post_pr_comment: 'true'

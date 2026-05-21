@@ -179,7 +179,7 @@ Create an env file and use `uv run cicaddy run --env-file <file>`:
 ```bash
 # AI Provider
 AI_PROVIDER=gemini
-AI_MODEL=gemini-3-flash-preview
+AI_MODEL=gemini-3.5-flash
 GEMINI_API_KEY=<key>
 
 # GitHub Configuration
