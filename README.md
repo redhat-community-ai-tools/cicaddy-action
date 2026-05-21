@@ -71,7 +71,7 @@ jobs:
       - uses: redhat-community-ai-tools/cicaddy-action@main
         with:
           ai_provider: gemini-vertex
-          ai_model: gemini-3-flash-preview
+          ai_model: gemini-3.5-flash
           google_cloud_project: ${{ vars.GCP_PROJECT_ID }}
           task_file: tasks/pr_review.yml
           post_pr_comment: 'true'
@@ -117,7 +117,7 @@ jobs:
       - uses: redhat-community-ai-tools/cicaddy-action@main
         with:
           ai_provider: gemini-vertex
-          ai_model: gemini-3-flash-preview
+          ai_model: gemini-3.5-flash
           google_cloud_project: ${{ vars.GCP_PROJECT_ID }}
           task_file: tasks/changelog_report.yml
 ```
@@ -160,7 +160,7 @@ jobs:
       - uses: redhat-community-ai-tools/cicaddy-action@main
         with:
           ai_provider: gemini-vertex
-          ai_model: gemini-3-flash-preview
+          ai_model: gemini-3.5-flash
           google_cloud_project: ${{ vars.GCP_PROJECT_ID }}
           task_file: tasks/go_dep_impact_review.yml
           post_pr_comment: 'true'
@@ -234,13 +234,13 @@ uv pip install -e ".[test]"
 ```bash
 # AI Provider (Gemini via Vertex AI — uses Google Cloud ADC, no API key needed)
 AI_PROVIDER=gemini-vertex
-AI_MODEL=gemini-3-flash-preview
+AI_MODEL=gemini-3.5-flash
 GOOGLE_CLOUD_PROJECT=your-gcp-project
 # GOOGLE_CLOUD_LOCATION=global  # optional, defaults to "global"
 
 # AI Provider (standalone Gemini API key — alternative to Vertex AI)
 # AI_PROVIDER=gemini
-# AI_MODEL=gemini-3-flash-preview
+# AI_MODEL=gemini-3.5-flash
 # GEMINI_API_KEY=<your-gemini-api-key>
 
 # GitHub Configuration
@@ -296,7 +296,7 @@ uv run cicaddy validate --env-file .env.my-review
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `AI_PROVIDER` | Yes | `gemini`, `openai`, `claude`, `anthropic-vertex`, or `gemini-vertex` |
-| `AI_MODEL` | Yes | Model identifier (e.g. `gemini-3-flash-preview`) |
+| `AI_MODEL` | Yes | Model identifier (e.g. `gemini-3.5-flash`) |
 | `GEMINI_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | Yes* | API key matching the provider (*not needed for `anthropic-vertex` or `gemini-vertex`) |
 | `ANTHROPIC_VERTEX_PROJECT_ID` | No | GCP project ID (required for `anthropic-vertex`, falls back to `GOOGLE_CLOUD_PROJECT`) |
 | `GOOGLE_CLOUD_PROJECT` | No | GCP project ID for Vertex AI (required for `gemini-vertex`) |
