@@ -388,6 +388,11 @@ Please provide your comprehensive analysis in markdown format.
 
         # Post inline review comments if enabled
         if inline_enabled:
+            if not findings:
+                logger.warning(
+                    "INLINE_REVIEW_COMMENTS is enabled but no structured findings "
+                    "were produced. Inline comments require DELEGATION_MODE=auto."
+                )
             skipped = len(findings) - len(inline_findings)
             logger.info(
                 f"Inline review for PR #{self.pr_number}: "
@@ -451,7 +456,10 @@ Please provide your comprehensive analysis in markdown format.
         if suggestion:
             body += f"\n\n**Suggestion**: {suggestion}"
         if finding.get("agent_source"):
-            body += f"\n\n<sub>Source: {html.escape(finding['agent_source'])}</sub>"
+            agent_source = finding["agent_source"]
+            if leak_detector:
+                agent_source = leak_detector.sanitize_text(agent_source)
+            body += f"\n\n<sub>Source: {html.escape(agent_source)}</sub>"
         return body
 
     MAX_INLINE_COMMENTS = 25
@@ -510,6 +518,7 @@ Please provide your comprehensive analysis in markdown format.
                 and GitHubAnalyzer._is_line_in_diff_range(patch, start_line)
             ):
                 comment["start_line"] = start_line
+                comment["start_side"] = "RIGHT"
 
             comments.append(comment)
             if len(comments) >= self.MAX_INLINE_COMMENTS:
@@ -526,6 +535,14 @@ Please provide your comprehensive analysis in markdown format.
                 f"No findings survived diff validation on PR #{self.pr_number}; "
                 "skipping inline review submission"
             )
+            if self.settings.submit_review and self.platform_analyzer:
+                ai_text = analysis_result.get("ai_analysis", "")
+                verdict = extract_review_verdict(ai_text)
+                review_body = self._format_review_body(analysis_result)
+                await self.platform_analyzer.submit_pr_review(
+                    int(self.pr_number), review_body, event=verdict
+                )
+                logger.info(f"Submitted standalone {verdict} review (no inline comments)")
             return
 
         # Determine review event

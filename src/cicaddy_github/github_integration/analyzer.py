@@ -158,9 +158,13 @@ class GitHubAnalyzer:
 
         diff_parts = []
         for f in files:
-            diff_parts.append(f"diff --git a/{f.filename} b/{f.filename}")
-            diff_parts.append(f"--- a/{f.filename}")
-            diff_parts.append(f"+++ b/{f.filename}")
+            name = f.filename
+            if "\n" in name or "\r" in name:
+                logger.warning(f"Skipping file with unsafe name containing newlines: {name!r}")
+                continue
+            diff_parts.append(f"diff --git a/{name} b/{name}")
+            diff_parts.append(f"--- a/{name}")
+            diff_parts.append(f"+++ b/{name}")
             if f.patch:
                 diff_parts.append(f.patch)
             diff_parts.append("")

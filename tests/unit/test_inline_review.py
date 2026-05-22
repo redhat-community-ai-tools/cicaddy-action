@@ -1237,3 +1237,131 @@ class TestSendNotificationsFindingsNone:
             await agent.send_notifications({}, analysis_result)
 
             mock_post.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# _post_inline_review: empty comments falls back to standalone review
+# ---------------------------------------------------------------------------
+
+
+class TestPostInlineReviewEmptyFallback:
+    """When all findings are filtered and submit_review=true, fall back."""
+
+    @pytest.mark.asyncio
+    async def test_empty_comments_submits_standalone_review(self):
+        agent = _make_pr_agent(inline_review_comments=True)
+        agent.settings.submit_review = True
+        agent.platform_analyzer = MagicMock()
+
+        file1 = _make_mock_file("src/main.py", "@@ -10,3 +10,3 @@\n context")
+        agent.platform_analyzer.get_pr_changed_files = AsyncMock(return_value=[file1])
+        agent.platform_analyzer.submit_review_with_comments = AsyncMock()
+        agent.platform_analyzer.submit_pr_review = AsyncMock()
+
+        findings = [
+            {"file": "src/main.py", "line": 99, "severity": "major", "message": "Outside"},
+        ]
+        analysis_result = {"ai_analysis": "VERDICT: COMMENT\n\nReview body"}
+
+        await agent._post_inline_review(analysis_result, findings)
+
+        agent.platform_analyzer.submit_review_with_comments.assert_not_called()
+        agent.platform_analyzer.submit_pr_review.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_empty_comments_no_fallback_when_submit_review_off(self):
+        agent = _make_pr_agent(inline_review_comments=True)
+        agent.settings.submit_review = False
+        agent.platform_analyzer = MagicMock()
+
+        file1 = _make_mock_file("src/main.py", "@@ -10,3 +10,3 @@\n context")
+        agent.platform_analyzer.get_pr_changed_files = AsyncMock(return_value=[file1])
+        agent.platform_analyzer.submit_review_with_comments = AsyncMock()
+        agent.platform_analyzer.submit_pr_review = AsyncMock()
+
+        findings = [
+            {"file": "src/main.py", "line": 99, "severity": "major", "message": "Outside"},
+        ]
+        analysis_result = {"ai_analysis": "Review body"}
+
+        await agent._post_inline_review(analysis_result, findings)
+
+        agent.platform_analyzer.submit_review_with_comments.assert_not_called()
+        agent.platform_analyzer.submit_pr_review.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# start_side included for multi-line comments
+# ---------------------------------------------------------------------------
+
+
+class TestStartSideField:
+    """Verify start_side: RIGHT is set when start_line is present."""
+
+    @pytest.mark.asyncio
+    async def test_multi_line_comment_includes_start_side(self):
+        agent = _make_pr_agent(inline_review_comments=True)
+        agent.platform_analyzer = MagicMock()
+
+        file1 = _make_mock_file("src/main.py", "@@ -1,20 +1,22 @@\n context")
+        agent.platform_analyzer.get_pr_changed_files = AsyncMock(return_value=[file1])
+        agent.platform_analyzer.submit_review_with_comments = AsyncMock()
+
+        findings = [
+            {
+                "file": "src/main.py",
+                "line": 15,
+                "start_line": 10,
+                "severity": "major",
+                "message": "Multi-line",
+            },
+        ]
+        analysis_result = {"ai_analysis": "Review body"}
+
+        await agent._post_inline_review(analysis_result, findings)
+
+        comments = agent.platform_analyzer.submit_review_with_comments.call_args[1]["comments"]
+        assert comments[0]["start_line"] == 10
+        assert comments[0]["start_side"] == "RIGHT"
+
+    @pytest.mark.asyncio
+    async def test_single_line_comment_no_start_side(self):
+        agent = _make_pr_agent(inline_review_comments=True)
+        agent.platform_analyzer = MagicMock()
+
+        file1 = _make_mock_file("src/main.py", "@@ -1,20 +1,22 @@\n context")
+        agent.platform_analyzer.get_pr_changed_files = AsyncMock(return_value=[file1])
+        agent.platform_analyzer.submit_review_with_comments = AsyncMock()
+
+        findings = [
+            {"file": "src/main.py", "line": 10, "severity": "minor", "message": "Single"},
+        ]
+        analysis_result = {"ai_analysis": "Review body"}
+
+        await agent._post_inline_review(analysis_result, findings)
+
+        comments = agent.platform_analyzer.submit_review_with_comments.call_args[1]["comments"]
+        assert "start_line" not in comments[0]
+        assert "start_side" not in comments[0]
+
+
+# ---------------------------------------------------------------------------
+# Leak detector applied to agent_source
+# ---------------------------------------------------------------------------
+
+
+class TestLeakDetectorAgentSource:
+    """Verify leak detector sanitizes agent_source field."""
+
+    def test_agent_source_sanitized(self):
+        mock_ld = MagicMock()
+        mock_ld.sanitize_text = lambda t: t.replace("secret-key", "***REDACTED***")
+
+        finding = {
+            "severity": "major",
+            "message": "Issue found",
+            "agent_source": "agent-secret-key-scanner",
+        }
+        result = GitHubPRAgent._format_inline_comment(finding, leak_detector=mock_ld)
+        assert "***REDACTED***" in result
+        assert "secret-key" not in result
