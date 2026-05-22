@@ -75,8 +75,10 @@ jobs:
           google_cloud_project: ${{ vars.GCP_PROJECT_ID }}
           task_file: tasks/pr_review.yml
           post_pr_comment: 'true'
-        env:
-          DELEGATION_MODE: auto
+          submit_review: 'true'
+          inline_review_comments: 'true'
+          delegation_mode: auto
+          delegation_verify_findings: 'true'
 ```
 
 > **Fork PRs**: The `pull_request` event cannot mint OIDC tokens for PRs
@@ -195,11 +197,41 @@ SA key fallback, and an authentication method comparison table.
 | `slack_webhook_url` | No | Slack webhook URL for notifications |
 | `post_pr_comment` | No | Post results as PR comment (default: `false`) |
 | `submit_review` | No | Submit formal PR review with APPROVE/REQUEST_CHANGES (default: `false`) |
+| `inline_review_comments` | No | Post AI findings as inline comments on PR diff lines (default: `false`) |
 | `run_govulncheck` | No | Run govulncheck for vulnerability reachability analysis (default: `false`) |
 | `dep_review_severity_threshold` | No | Minimum semver bump to analyze: `minor` or `major` (default: `minor`) |
 | `delegation_mode` | No | Enable AI-powered sub-agent delegation: `none` (default) or `auto` |
 | `max_sub_agents` | No | Maximum concurrent sub-agents, 1-10 (default: `3`) |
+| `delegation_verify_findings` | No | Verify sub-agent findings against codebase to reduce false positives (default: `false`) |
 | `github_token` | No | GitHub token (default: `${{ github.token }}`) |
+
+### Review Output Options
+
+The action supports three independent review output options that control how results appear on a PR. All three default to `false` and can be combined:
+
+| Option | What it does |
+|--------|-------------|
+| `post_pr_comment` | Posts (or updates) a bot comment on the PR with the full review summary. On subsequent runs the same comment is updated in place. |
+| `submit_review` | Submits a formal GitHub review (APPROVE / REQUEST_CHANGES / COMMENT) based on the AI analysis. |
+| `inline_review_comments` | Attaches AI findings as inline comments on the exact diff lines. Requires `submit_review: 'true'` since inline comments are part of the GitHub review. |
+
+**Recommended combinations:**
+
+```yaml
+# Summary comment only (simplest)
+post_pr_comment: 'true'
+
+# Summary comment + inline diff comments (recommended for most teams)
+post_pr_comment: 'true'
+submit_review: 'true'
+inline_review_comments: 'true'
+
+# Formal review with inline comments, no standalone comment
+submit_review: 'true'
+inline_review_comments: 'true'
+```
+
+> **Note:** `inline_review_comments` works best with `submit_review: 'true'` and `delegation_mode: auto`. Delegation produces structured findings with file/line info that inline comments need. Without `submit_review`, inline comments are posted as a `COMMENT` review (no approval/rejection verdict).
 
 ## Outputs
 
@@ -251,6 +283,8 @@ GITHUB_PR_NUMBER=42
 
 # Agent Settings
 POST_PR_COMMENT=true
+SUBMIT_REVIEW=true
+INLINE_REVIEW_COMMENTS=true
 ENABLE_LOCAL_TOOLS=true
 LOCAL_TOOLS_WORKING_DIR=.
 
@@ -306,9 +340,12 @@ uv run cicaddy validate --env-file .env.my-review
 | `GITHUB_EVENT_NAME` | No | Set to `pull_request` for auto-detection (optional if `GITHUB_PR_NUMBER` is set) |
 | `GITHUB_PR_NUMBER` | Yes | PR number to review |
 | `POST_PR_COMMENT` | No | Post results as PR comment (`true`/`false`) |
+| `SUBMIT_REVIEW` | No | Submit formal PR review with APPROVE/REQUEST_CHANGES (`true`/`false`) |
+| `INLINE_REVIEW_COMMENTS` | No | Post AI findings as inline comments on PR diff lines (`true`/`false`) |
 | `AGENT_TASKS` | No | Agent task type (e.g. `go_dep_review` for Go dependency analysis) |
 | `DELEGATION_MODE` | No | `auto` for AI-powered sub-agent delegation, `none` for single-agent (default: `none`) |
 | `MAX_SUB_AGENTS` | No | Max concurrent sub-agents for delegation, 1-10 (default: `3`) |
+| `DELEGATION_VERIFY_FINDINGS` | No | Verify sub-agent findings against codebase to reduce false positives (`true`/`false`) |
 | `SUB_AGENT_MAX_ITERS` | No | Max iterations per sub-agent, 1-15 (default: `5`) |
 | `AI_TASK_FILE` | No | Path to DSPy YAML task file for custom workflows |
 | `RUN_GOVULNCHECK` | No | Run govulncheck for reachability analysis (`true`/`false`) |

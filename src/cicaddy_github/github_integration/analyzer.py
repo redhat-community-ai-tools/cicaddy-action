@@ -1,7 +1,7 @@
 """GitHub repository analyzer using PyGithub API and local git commands."""
 
-import html
 import logging
+import re
 import subprocess
 
 from github import Auth, Github
@@ -9,6 +9,8 @@ from github import Auth, Github
 from cicaddy_github.validation import validate_git_ref
 
 logger = logging.getLogger(__name__)
+
+_HUNK_HEADER_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
 
 
 class GitHubAnalyzer:
@@ -156,9 +158,13 @@ class GitHubAnalyzer:
 
         diff_parts = []
         for f in files:
-            safe_name = html.escape(f.filename, quote=True)
-            diff_parts.append(f"--- a/{safe_name}")
-            diff_parts.append(f"+++ b/{safe_name}")
+            name = f.filename
+            if "\n" in name or "\r" in name:
+                logger.warning(f"Skipping file with unsafe name containing newlines: {name!r}")
+                continue
+            diff_parts.append(f"diff --git a/{name} b/{name}")
+            diff_parts.append(f"--- a/{name}")
+            diff_parts.append(f"+++ b/{name}")
             if f.patch:
                 diff_parts.append(f.patch)
             diff_parts.append("")
@@ -292,6 +298,73 @@ class GitHubAnalyzer:
         pr = self.repo.get_pull(pr_number)
         pr.create_review(body=body, event=event)
         logger.info(f"Submitted {event} review on PR #{pr_number}")
+
+    async def get_pr_changed_files(self, pr_number: int) -> list:
+        """Get PR changed files with patch data for line validation.
+
+        Args:
+            pr_number: Pull request number.
+
+        Returns:
+            List of PullRequestFile objects.
+        """
+        pr = self.repo.get_pull(pr_number)
+        return list(pr.get_files())
+
+    @staticmethod
+    def _is_line_in_diff_range(patch: str | None, line: int | str) -> bool:
+        """Check if a line number falls within any hunk range of a patch.
+
+        Args:
+            patch: Unified diff patch string (per-file, without file headers).
+            line: Line number on the new side to check.
+
+        Returns:
+            True if the line is within a hunk's new-side range.
+        """
+        if not patch:
+            return False
+
+        try:
+            line = int(line)
+        except (ValueError, TypeError):
+            return False
+
+        for match in _HUNK_HEADER_RE.finditer(patch):
+            new_start = int(match.group(1))
+            new_count = int(match.group(2)) if match.group(2) is not None else 1
+            if new_count == 0:
+                continue
+            if new_start <= line <= new_start + new_count - 1:
+                return True
+
+        return False
+
+    async def submit_review_with_comments(
+        self,
+        pr_number: int,
+        body: str,
+        comments: list[dict],
+        event: str = "COMMENT",
+    ) -> None:
+        """Submit a PR review with inline comments in a single API call.
+
+        Args:
+            pr_number: Pull request number.
+            body: Overall review body text.
+            comments: List of dicts with keys: path, line, body,
+                and optionally start_line, side.
+            event: Review event type (APPROVE, REQUEST_CHANGES, COMMENT).
+        """
+        valid_events = {"APPROVE", "REQUEST_CHANGES", "COMMENT"}
+        if event not in valid_events:
+            raise ValueError(f"Invalid review event '{event}', must be one of {valid_events}")
+
+        pr = self.repo.get_pull(pr_number)
+        pr.create_review(body=body, event=event, comments=comments)
+        logger.info(
+            f"Submitted {event} review with {len(comments)} inline comment(s) on PR #{pr_number}"
+        )
 
     def close(self):
         """Close the GitHub API connection."""

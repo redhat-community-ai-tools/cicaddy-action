@@ -102,7 +102,7 @@ The cicaddy-github plugin provides:
 | `DELEGATION_AGENTS` | (empty) | JSON config for inline custom sub-agent definitions |
 | `TRIAGE_PROMPT` | (empty) | Custom triage instructions |
 
-Action inputs: `delegation_mode`, `max_sub_agents`
+Action inputs: `delegation_mode`, `max_sub_agents`, `delegation_verify_findings`
 CLI flags: `--delegation-mode auto --max-sub-agents 2`
 
 See cicaddy's [sub-agent delegation docs](https://github.com/waynesun09/cicaddy/blob/main/docs/sub-agent-delegation.md) for built-in agents, custom YAML format, and tool filtering.
@@ -124,12 +124,16 @@ All inputs use **underscores** (not hyphens) for Docker container compatibility:
 | `task_prompt` | No | Inline task prompt |
 | `post_pr_comment` | No | Post results as PR comment (default: `false`) |
 | `submit_review` | No | Submit formal PR review with APPROVE/REQUEST_CHANGES (default: `false`) |
+| `inline_review_comments` | No | Post AI findings as inline comments on PR diff lines (default: `false`) |
 | `github_token` | No | GitHub token (default: `${{ github.token }}`) |
 | `mcp_servers_config` | No | JSON array of MCP server configs |
 | `slack_webhook_url` | No | Slack webhook URL |
 | `report_template` | No | Custom HTML report template path |
+| `run_govulncheck` | No | Run govulncheck for vulnerability reachability analysis (default: `false`) |
+| `dep_review_severity_threshold` | No | Minimum semver bump to analyze: `minor` or `major` (default: `minor`) |
 | `delegation_mode` | No | `none` (default) or `auto` for sub-agent delegation |
 | `max_sub_agents` | No | Max concurrent sub-agents, 1-10 (default: `3`) |
+| `delegation_verify_findings` | No | Verify sub-agent findings against codebase (default: `false`) |
 
 *Not required if provider-specific key is set via `env:`.
 

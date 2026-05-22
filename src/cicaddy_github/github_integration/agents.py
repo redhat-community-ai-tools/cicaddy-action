@@ -1,5 +1,6 @@
 """GitHub AI Agents for PR review and task execution."""
 
+import html
 import os
 import re
 import textwrap
@@ -346,7 +347,7 @@ Please provide your comprehensive analysis in markdown format.
             )
 
         # Post PR comment if enabled (updates existing bot comment in-place)
-        post_comment = getattr(self.settings, "post_pr_comment", False)
+        post_comment = self.settings.post_pr_comment
         if post_comment and self.platform_analyzer and self.pr_number:
             try:
                 comment = self._format_pr_comment(analysis_result)
@@ -360,9 +361,17 @@ Please provide your comprehensive analysis in markdown format.
                 )
                 logger.debug("PR comment post traceback:", exc_info=True)
 
-        # Submit formal PR review if enabled
-        submit_review = getattr(self.settings, "submit_review", False)
-        if submit_review and self.platform_analyzer and self.pr_number:
+        # Check if inline review comments will handle the formal review
+        inline_enabled = self.settings.inline_review_comments
+        findings = analysis_result.get("findings") or []
+        inline_findings = [f for f in findings if f.get("line") and f.get("file")]
+        inline_will_post = (
+            inline_enabled and inline_findings and self.platform_analyzer and self.pr_number
+        )
+
+        # Submit formal PR review if enabled — skip when inline review will handle it
+        submit_review = self.settings.submit_review
+        if submit_review and self.platform_analyzer and self.pr_number and not inline_will_post:
             try:
                 ai_text = analysis_result.get("ai_analysis", "")
                 verdict = extract_review_verdict(ai_text)
@@ -377,8 +386,189 @@ Please provide your comprehensive analysis in markdown format.
                 )
                 logger.debug("PR review submit traceback:", exc_info=True)
 
+        # Post inline review comments if enabled
+        if inline_enabled:
+            if not findings:
+                logger.warning(
+                    "INLINE_REVIEW_COMMENTS is enabled but no structured findings "
+                    "were produced. Inline comments require DELEGATION_MODE=auto."
+                )
+            skipped = len(findings) - len(inline_findings)
+            logger.info(
+                f"Inline review for PR #{self.pr_number}: "
+                f"{len(inline_findings)} findings with line+file, "
+                f"{skipped} without (total {len(findings)})"
+            )
+        if inline_will_post:
+            try:
+                await self._post_inline_review(analysis_result, inline_findings)
+            except Exception as e:
+                logger.error(
+                    f"Failed to post inline review: {self.leak_detector.sanitize_text(str(e))}"
+                )
+                logger.debug("Inline review post traceback:", exc_info=True)
+                # Fallback: submit standalone review since inline failed
+                if submit_review and self.platform_analyzer:
+                    try:
+                        ai_text = analysis_result.get("ai_analysis", "")
+                        verdict = extract_review_verdict(ai_text)
+                        review_body = self._format_review_body(analysis_result)
+                        await self.platform_analyzer.submit_pr_review(
+                            int(self.pr_number), review_body, event=verdict
+                        )
+                        logger.info(f"Submitted fallback {verdict} review on PR #{self.pr_number}")
+                    except Exception as fallback_e:
+                        logger.error(
+                            f"Fallback review also failed: "
+                            f"{self.leak_detector.sanitize_text(str(fallback_e))}"
+                        )
+
         # Send Slack notification using parent class
         await super().send_notifications(report, analysis_result)
+
+    @staticmethod
+    def _format_inline_comment(finding: dict, leak_detector: Any = None) -> str:
+        """Format a finding dict into a markdown inline comment body.
+
+        Args:
+            finding: Finding dict with severity, message, and optional
+                suggestion and agent_source fields.
+            leak_detector: Optional leak detector to sanitize secrets.
+
+        Returns:
+            Formatted markdown string for the inline comment.
+        """
+        severity = finding.get("severity", "info").upper()
+        emoji_map = {
+            "CRITICAL": "\U0001f534",
+            "MAJOR": "\U0001f7e0",
+            "MINOR": "\U0001f7e1",
+            "NIT": "\U0001f535",
+        }
+        emoji = emoji_map.get(severity, "ℹ️")
+        message = finding.get("message", "No description provided")
+        suggestion = finding.get("suggestion", "")
+        if leak_detector:
+            message = leak_detector.sanitize_text(message)
+            if suggestion:
+                suggestion = leak_detector.sanitize_text(suggestion)
+        body = f"{emoji} **{severity}**: {message}"
+        if suggestion:
+            body += f"\n\n**Suggestion**: {suggestion}"
+        if finding.get("agent_source"):
+            agent_source = finding["agent_source"]
+            if leak_detector:
+                agent_source = leak_detector.sanitize_text(agent_source)
+            body += f"\n\n<sub>Source: {html.escape(agent_source)}</sub>"
+        return body
+
+    MAX_INLINE_COMMENTS = 25
+
+    async def _post_inline_review(
+        self, analysis_result: dict[str, Any], findings: list[dict]
+    ) -> None:
+        """Post findings as inline review comments on the PR diff.
+
+        Args:
+            analysis_result: Full analysis result dict.
+            findings: Pre-filtered findings that have both file and line.
+        """
+        pr_files = await self.platform_analyzer.get_pr_changed_files(int(self.pr_number))
+
+        # Build patch lookup: file path -> patch string
+        patch_map: dict[str, str | None] = {}
+        for f in pr_files:
+            patch_map[f.filename] = f.patch
+
+        severity_order = {"critical": 0, "major": 1, "minor": 2, "nit": 3}
+        sorted_findings = sorted(
+            findings,
+            key=lambda f: severity_order.get(f.get("severity", "nit").lower(), 4),
+        )
+
+        # Build inline comments, validating each line is in the diff
+        comments: list[dict] = []
+        skipped = 0
+        for finding in sorted_findings:
+            file_path = finding["file"]
+            try:
+                line = int(finding["line"])
+            except (ValueError, TypeError):
+                skipped += 1
+                continue
+            patch = patch_map.get(file_path)
+
+            if patch is None or not GitHubAnalyzer._is_line_in_diff_range(patch, line):
+                skipped += 1
+                continue
+
+            comment: dict[str, Any] = {
+                "path": file_path,
+                "body": self._format_inline_comment(finding, leak_detector=self.leak_detector),
+                "line": line,
+                "side": "RIGHT",
+            }
+            start_line = finding.get("start_line")
+            try:
+                start_line = int(start_line) if start_line else None
+            except (ValueError, TypeError):
+                start_line = None
+            if (
+                start_line
+                and start_line < line
+                and GitHubAnalyzer._is_line_in_diff_range(patch, start_line)
+            ):
+                comment["start_line"] = start_line
+                comment["start_side"] = "RIGHT"
+
+            comments.append(comment)
+            if len(comments) >= self.MAX_INLINE_COMMENTS:
+                truncated = len(sorted_findings) - skipped - self.MAX_INLINE_COMMENTS
+                if truncated > 0:
+                    logger.warning(
+                        f"Capped inline comments at {self.MAX_INLINE_COMMENTS}, "
+                        f"{truncated} lower-severity finding(s) omitted"
+                    )
+                break
+
+        if not comments:
+            logger.info(
+                f"No findings survived diff validation on PR #{self.pr_number}; "
+                "skipping inline review submission"
+            )
+            if self.settings.submit_review and self.platform_analyzer:
+                ai_text = analysis_result.get("ai_analysis", "")
+                verdict = extract_review_verdict(ai_text)
+                review_body = self._format_review_body(analysis_result)
+                await self.platform_analyzer.submit_pr_review(
+                    int(self.pr_number), review_body, event=verdict
+                )
+                logger.info(f"Submitted standalone {verdict} review (no inline comments)")
+            return
+
+        # Determine review event
+        submit_review = self.settings.submit_review
+        if submit_review:
+            ai_text = analysis_result.get("ai_analysis", "")
+            event = extract_review_verdict(ai_text)
+        else:
+            event = "COMMENT"
+
+        # Build review body
+        review_body = self._format_review_body(analysis_result)
+
+        await self.platform_analyzer.submit_review_with_comments(
+            pr_number=int(self.pr_number),
+            body=review_body,
+            comments=comments,
+            event=event,
+        )
+
+        posted = len(comments)
+        logger.info(
+            f"Inline review: {posted} comment(s) posted, {skipped} skipped "
+            f"(not in diff range) on PR #{self.pr_number}"
+        )
 
     def _format_review_body(self, analysis_result: dict[str, Any]) -> str:
         """Format analysis results as a PR review body.

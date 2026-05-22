@@ -66,6 +66,11 @@ class Settings(CoreSettings):
         validation_alias=AliasChoices("SUBMIT_REVIEW"),
         description="Whether to submit a formal PR review (APPROVE or REQUEST_CHANGES)",
     )
+    inline_review_comments: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("INLINE_REVIEW_COMMENTS"),
+        description="Post findings as inline comments on PR diff lines.",
+    )
     run_govulncheck: bool = Field(
         default=False,
         validation_alias=AliasChoices("RUN_GOVULNCHECK"),
@@ -114,6 +119,11 @@ def load_settings() -> Settings:
     submit_review = os.getenv("SUBMIT_REVIEW", "").strip()
     if submit_review:
         env_data["submit_review"] = submit_review.lower() in ("true", "1", "yes")
+
+    # Inline review comments flag
+    inline_review = os.getenv("INLINE_REVIEW_COMMENTS", "").strip()
+    if inline_review:
+        env_data["inline_review_comments"] = inline_review.lower() in ("true", "1", "yes")
 
     # Dep review configuration
     run_govulncheck = os.getenv("RUN_GOVULNCHECK", "").strip()

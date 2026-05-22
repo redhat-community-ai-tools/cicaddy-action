@@ -57,7 +57,12 @@ jobs:
           ai_api_key: ${{ secrets.AI_API_KEY }}
           task_file: tasks/pr_review.yml
           post_pr_comment: 'true'
+          # submit_review and inline_review_comments intentionally omitted —
+          # this workflow uses pull_request_target for fork PR support, and
+          # formal reviews should not be combined with pull_request_target.
+          # See docs/providers.md#submit_review-and-fork-pull-requests
           delegation_mode: auto
+          delegation_verify_findings: 'true'
           mcp_servers_config: ${{ steps.mcp.outputs.config }}
         env:
           ANALYSIS_FOCUS: "general"
