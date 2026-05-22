@@ -1,6 +1,5 @@
 """GitHub repository analyzer using PyGithub API and local git commands."""
 
-import html
 import logging
 import re
 import subprocess
@@ -159,10 +158,9 @@ class GitHubAnalyzer:
 
         diff_parts = []
         for f in files:
-            safe_name = html.escape(f.filename, quote=True)
-            diff_parts.append(f"diff --git a/{safe_name} b/{safe_name}")
-            diff_parts.append(f"--- a/{safe_name}")
-            diff_parts.append(f"+++ b/{safe_name}")
+            diff_parts.append(f"diff --git a/{f.filename} b/{f.filename}")
+            diff_parts.append(f"--- a/{f.filename}")
+            diff_parts.append(f"+++ b/{f.filename}")
             if f.patch:
                 diff_parts.append(f.patch)
             diff_parts.append("")

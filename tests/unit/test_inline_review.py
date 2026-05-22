@@ -411,10 +411,8 @@ class TestPostInlineReview:
 
         await agent._post_inline_review(analysis_result, findings)
 
-        # Should still call submit but with empty comments
-        agent.platform_analyzer.submit_review_with_comments.assert_called_once()
-        comments = agent.platform_analyzer.submit_review_with_comments.call_args[1]["comments"]
-        assert len(comments) == 0
+        # No findings survived diff validation — submission is skipped entirely
+        agent.platform_analyzer.submit_review_with_comments.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_skips_findings_for_unknown_files(self):
@@ -433,8 +431,8 @@ class TestPostInlineReview:
 
         await agent._post_inline_review(analysis_result, findings)
 
-        comments = agent.platform_analyzer.submit_review_with_comments.call_args[1]["comments"]
-        assert len(comments) == 0
+        # No findings survived diff validation — submission is skipped entirely
+        agent.platform_analyzer.submit_review_with_comments.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_batch_submission_single_api_call(self):
@@ -948,6 +946,250 @@ class TestPostInlineReviewStartLineValidation:
         assert len(comments) == 1
         assert comments[0]["line"] == 15
         assert comments[0]["start_line"] == 10
+
+
+# ---------------------------------------------------------------------------
+# _post_inline_review: start_line > line (inverted range)
+# ---------------------------------------------------------------------------
+
+
+class TestPostInlineReviewStartLineInverted:
+    """Test that start_line > line is dropped (inverted range)."""
+
+    @pytest.mark.asyncio
+    async def test_start_line_greater_than_line_dropped(self):
+        agent = _make_pr_agent(inline_review_comments=True)
+        agent.platform_analyzer = MagicMock()
+
+        file1 = _make_mock_file("src/main.py", "@@ -1,20 +1,22 @@\n context")
+        agent.platform_analyzer.get_pr_changed_files = AsyncMock(return_value=[file1])
+        agent.platform_analyzer.submit_review_with_comments = AsyncMock()
+
+        findings = [
+            {
+                "file": "src/main.py",
+                "line": 10,
+                "start_line": 15,
+                "severity": "major",
+                "message": "Inverted range",
+            },
+        ]
+        analysis_result = {"ai_analysis": "Review body"}
+
+        await agent._post_inline_review(analysis_result, findings)
+
+        comments = agent.platform_analyzer.submit_review_with_comments.call_args[1]["comments"]
+        assert len(comments) == 1
+        assert comments[0]["line"] == 10
+        assert "start_line" not in comments[0]
+
+
+# ---------------------------------------------------------------------------
+# _post_inline_review: MAX_INLINE_COMMENTS cap and severity sorting
+# ---------------------------------------------------------------------------
+
+
+class TestMaxInlineCommentsCap:
+    """Test that inline comments are capped at MAX_INLINE_COMMENTS."""
+
+    @pytest.mark.asyncio
+    async def test_exactly_at_cap_posts_all(self):
+        agent = _make_pr_agent(inline_review_comments=True)
+        agent.platform_analyzer = MagicMock()
+
+        file1 = _make_mock_file("src/main.py", "@@ -1,100 +1,100 @@\n context")
+        agent.platform_analyzer.get_pr_changed_files = AsyncMock(return_value=[file1])
+        agent.platform_analyzer.submit_review_with_comments = AsyncMock()
+
+        findings = [
+            {"file": "src/main.py", "line": i, "severity": "minor", "message": f"Issue {i}"}
+            for i in range(1, 26)
+        ]
+        analysis_result = {"ai_analysis": "Review body"}
+
+        await agent._post_inline_review(analysis_result, findings)
+
+        comments = agent.platform_analyzer.submit_review_with_comments.call_args[1]["comments"]
+        assert len(comments) == 25
+
+    @pytest.mark.asyncio
+    async def test_over_cap_truncates(self):
+        agent = _make_pr_agent(inline_review_comments=True)
+        agent.platform_analyzer = MagicMock()
+
+        file1 = _make_mock_file("src/main.py", "@@ -1,100 +1,100 @@\n context")
+        agent.platform_analyzer.get_pr_changed_files = AsyncMock(return_value=[file1])
+        agent.platform_analyzer.submit_review_with_comments = AsyncMock()
+
+        findings = [
+            {"file": "src/main.py", "line": i, "severity": "nit", "message": f"Issue {i}"}
+            for i in range(1, 36)
+        ]
+        analysis_result = {"ai_analysis": "Review body"}
+
+        await agent._post_inline_review(analysis_result, findings)
+
+        comments = agent.platform_analyzer.submit_review_with_comments.call_args[1]["comments"]
+        assert len(comments) == 25
+
+    @pytest.mark.asyncio
+    async def test_severity_sort_keeps_critical_first(self):
+        agent = _make_pr_agent(inline_review_comments=True)
+        agent.platform_analyzer = MagicMock()
+
+        file1 = _make_mock_file("src/main.py", "@@ -1,100 +1,100 @@\n context")
+        agent.platform_analyzer.get_pr_changed_files = AsyncMock(return_value=[file1])
+        agent.platform_analyzer.submit_review_with_comments = AsyncMock()
+
+        findings = [
+            {"file": "src/main.py", "line": i, "severity": "nit", "message": f"Nit {i}"}
+            for i in range(1, 26)
+        ] + [
+            {"file": "src/main.py", "line": i, "severity": "critical", "message": f"Crit {i}"}
+            for i in range(26, 36)
+        ]
+        analysis_result = {"ai_analysis": "Review body"}
+
+        await agent._post_inline_review(analysis_result, findings)
+
+        comments = agent.platform_analyzer.submit_review_with_comments.call_args[1]["comments"]
+        assert len(comments) == 25
+        critical_comments = [c for c in comments if "CRITICAL" in c["body"]]
+        assert len(critical_comments) == 10
+
+    @pytest.mark.asyncio
+    async def test_unknown_severity_sorted_last(self):
+        agent = _make_pr_agent(inline_review_comments=True)
+        agent.platform_analyzer = MagicMock()
+
+        file1 = _make_mock_file("src/main.py", "@@ -1,100 +1,100 @@\n context")
+        agent.platform_analyzer.get_pr_changed_files = AsyncMock(return_value=[file1])
+        agent.platform_analyzer.submit_review_with_comments = AsyncMock()
+
+        findings = [
+            {"file": "src/main.py", "line": 1, "severity": "critical", "message": "Crit"},
+            {"file": "src/main.py", "line": 2, "severity": "unknown", "message": "Unknown"},
+            {"file": "src/main.py", "line": 3, "severity": "nit", "message": "Nit"},
+        ]
+        analysis_result = {"ai_analysis": "Review body"}
+
+        await agent._post_inline_review(analysis_result, findings)
+
+        comments = agent.platform_analyzer.submit_review_with_comments.call_args[1]["comments"]
+        assert "CRITICAL" in comments[0]["body"]
+        assert "NIT" in comments[1]["body"]
+        assert "UNKNOWN" in comments[2]["body"]
+
+
+# ---------------------------------------------------------------------------
+# _post_inline_review: empty comments skips submission
+# ---------------------------------------------------------------------------
+
+
+class TestPostInlineReviewEmptyComments:
+    """Test that empty comments list skips API submission."""
+
+    @pytest.mark.asyncio
+    async def test_all_findings_outside_diff_skips_submission(self):
+        agent = _make_pr_agent(inline_review_comments=True)
+        agent.platform_analyzer = MagicMock()
+
+        file1 = _make_mock_file("src/main.py", "@@ -10,3 +10,3 @@\n context")
+        agent.platform_analyzer.get_pr_changed_files = AsyncMock(return_value=[file1])
+        agent.platform_analyzer.submit_review_with_comments = AsyncMock()
+
+        findings = [
+            {"file": "src/main.py", "line": 99, "severity": "major", "message": "Outside"},
+        ]
+        analysis_result = {"ai_analysis": "Review body"}
+
+        await agent._post_inline_review(analysis_result, findings)
+
+        agent.platform_analyzer.submit_review_with_comments.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# _post_inline_review: line type coercion
+# ---------------------------------------------------------------------------
+
+
+class TestPostInlineReviewLineCoercion:
+    """Test that string line numbers are coerced to int."""
+
+    @pytest.mark.asyncio
+    async def test_string_line_coerced_to_int(self):
+        agent = _make_pr_agent(inline_review_comments=True)
+        agent.platform_analyzer = MagicMock()
+
+        file1 = _make_mock_file("src/main.py", "@@ -1,20 +1,22 @@\n context")
+        agent.platform_analyzer.get_pr_changed_files = AsyncMock(return_value=[file1])
+        agent.platform_analyzer.submit_review_with_comments = AsyncMock()
+
+        findings = [
+            {"file": "src/main.py", "line": "12", "severity": "minor", "message": "String line"},
+        ]
+        analysis_result = {"ai_analysis": "Review body"}
+
+        await agent._post_inline_review(analysis_result, findings)
+
+        comments = agent.platform_analyzer.submit_review_with_comments.call_args[1]["comments"]
+        assert len(comments) == 1
+        assert comments[0]["line"] == 12
+        assert isinstance(comments[0]["line"], int)
+
+    @pytest.mark.asyncio
+    async def test_invalid_line_skipped(self):
+        agent = _make_pr_agent(inline_review_comments=True)
+        agent.platform_analyzer = MagicMock()
+
+        file1 = _make_mock_file("src/main.py", "@@ -1,20 +1,22 @@\n context")
+        agent.platform_analyzer.get_pr_changed_files = AsyncMock(return_value=[file1])
+        agent.platform_analyzer.submit_review_with_comments = AsyncMock()
+
+        findings = [
+            {"file": "src/main.py", "line": "abc", "severity": "minor", "message": "Bad line"},
+        ]
+        analysis_result = {"ai_analysis": "Review body"}
+
+        await agent._post_inline_review(analysis_result, findings)
+
+        agent.platform_analyzer.submit_review_with_comments.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# _format_inline_comment: leak detector integration
+# ---------------------------------------------------------------------------
+
+
+class TestFormatInlineCommentLeakDetector:
+    """Test that leak detector sanitizes finding content."""
+
+    def test_leak_detector_sanitizes_message(self):
+        leak_detector = MagicMock()
+        leak_detector.sanitize_text = lambda x: x.replace("SECRET_KEY", "***")
+
+        finding = {"severity": "critical", "message": "Found SECRET_KEY in config"}
+        result = GitHubPRAgent._format_inline_comment(finding, leak_detector=leak_detector)
+        assert "SECRET_KEY" not in result
+        assert "***" in result
+
+    def test_leak_detector_sanitizes_suggestion(self):
+        leak_detector = MagicMock()
+        leak_detector.sanitize_text = lambda x: x.replace("token123", "***")
+
+        finding = {
+            "severity": "major",
+            "message": "Issue",
+            "suggestion": "Remove token123 from code",
+        }
+        result = GitHubPRAgent._format_inline_comment(finding, leak_detector=leak_detector)
+        assert "token123" not in result
+        assert "***" in result
+
+    def test_no_leak_detector_passes_through(self):
+        finding = {"severity": "minor", "message": "Some SECRET_KEY here"}
+        result = GitHubPRAgent._format_inline_comment(finding)
+        assert "SECRET_KEY" in result
 
 
 # ---------------------------------------------------------------------------

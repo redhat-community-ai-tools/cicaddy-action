@@ -422,12 +422,13 @@ Please provide your comprehensive analysis in markdown format.
         await super().send_notifications(report, analysis_result)
 
     @staticmethod
-    def _format_inline_comment(finding: dict) -> str:
+    def _format_inline_comment(finding: dict, leak_detector: Any = None) -> str:
         """Format a finding dict into a markdown inline comment body.
 
         Args:
             finding: Finding dict with severity, message, and optional
                 suggestion and agent_source fields.
+            leak_detector: Optional leak detector to sanitize secrets.
 
         Returns:
             Formatted markdown string for the inline comment.
@@ -441,9 +442,14 @@ Please provide your comprehensive analysis in markdown format.
         }
         emoji = emoji_map.get(severity, "ℹ️")
         message = finding.get("message", "No description provided")
+        suggestion = finding.get("suggestion", "")
+        if leak_detector:
+            message = leak_detector.sanitize_text(message)
+            if suggestion:
+                suggestion = leak_detector.sanitize_text(suggestion)
         body = f"{emoji} **{severity}**: {message}"
-        if finding.get("suggestion"):
-            body += f"\n\n**Suggestion**: {finding['suggestion']}"
+        if suggestion:
+            body += f"\n\n**Suggestion**: {suggestion}"
         if finding.get("agent_source"):
             body += f"\n\n<sub>Source: {html.escape(finding['agent_source'])}</sub>"
         return body
@@ -477,7 +483,11 @@ Please provide your comprehensive analysis in markdown format.
         skipped = 0
         for finding in sorted_findings:
             file_path = finding["file"]
-            line = finding["line"]
+            try:
+                line = int(finding["line"])
+            except (ValueError, TypeError):
+                skipped += 1
+                continue
             patch = patch_map.get(file_path)
 
             if patch is None or not GitHubAnalyzer._is_line_in_diff_range(patch, line):
@@ -486,13 +496,17 @@ Please provide your comprehensive analysis in markdown format.
 
             comment: dict[str, Any] = {
                 "path": file_path,
-                "body": self._format_inline_comment(finding),
+                "body": self._format_inline_comment(finding, leak_detector=self.leak_detector),
                 "line": line,
             }
             start_line = finding.get("start_line")
+            try:
+                start_line = int(start_line) if start_line else None
+            except (ValueError, TypeError):
+                start_line = None
             if (
                 start_line
-                and start_line != line
+                and start_line < line
                 and GitHubAnalyzer._is_line_in_diff_range(patch, start_line)
             ):
                 comment["start_line"] = start_line
@@ -506,6 +520,13 @@ Please provide your comprehensive analysis in markdown format.
                         f"{truncated} lower-severity finding(s) omitted"
                     )
                 break
+
+        if not comments:
+            logger.info(
+                f"No findings survived diff validation on PR #{self.pr_number}; "
+                "skipping inline review submission"
+            )
+            return
 
         # Determine review event
         submit_review = self.settings.submit_review
