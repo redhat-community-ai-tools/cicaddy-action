@@ -231,7 +231,7 @@ submit_review: 'true'
 inline_review_comments: 'true'
 ```
 
-> **Note:** `inline_review_comments` without `submit_review` will not post inline comments, because GitHub inline comments are attached to a review submission. Always enable both together.
+> **Note:** `inline_review_comments` works best with `submit_review: 'true'` and `delegation_mode: auto`. Delegation produces structured findings with file/line info that inline comments need. Without `submit_review`, inline comments are posted as a `COMMENT` review (no approval/rejection verdict).
 
 ## Outputs
 

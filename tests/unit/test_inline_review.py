@@ -1321,6 +1321,7 @@ class TestStartSideField:
         await agent._post_inline_review(analysis_result, findings)
 
         comments = agent.platform_analyzer.submit_review_with_comments.call_args[1]["comments"]
+        assert comments[0]["side"] == "RIGHT"
         assert comments[0]["start_line"] == 10
         assert comments[0]["start_side"] == "RIGHT"
 
@@ -1341,6 +1342,7 @@ class TestStartSideField:
         await agent._post_inline_review(analysis_result, findings)
 
         comments = agent.platform_analyzer.submit_review_with_comments.call_args[1]["comments"]
+        assert comments[0]["side"] == "RIGHT"
         assert "start_line" not in comments[0]
         assert "start_side" not in comments[0]
 

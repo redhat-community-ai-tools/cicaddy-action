@@ -132,6 +132,7 @@ can reference them as bash variables (`INPUT_AI_PROVIDER`, `INPUT_AI_API_KEY`, e
 | `dep_review_severity_threshold` | No | Minimum semver bump to analyze: `minor` or `major` (default: `minor`) |
 | `delegation_mode` | No | `none` (default) or `auto` for sub-agent delegation |
 | `max_sub_agents` | No | Max concurrent sub-agents, 1-10 (default: `3`) |
+| `delegation_verify_findings` | No | Verify sub-agent findings against codebase (default: `false`) |
 | `github_token` | No | GitHub token (default: `${{ github.token }}`) |
 | `mcp_servers_config` | No | JSON array of MCP server configs |
 | `slack_webhook_url` | No | Slack webhook URL |
@@ -197,6 +198,8 @@ github = "cicaddy_github.plugin:validate"
 - `github_token`, `github_repository`, `github_ref`, `github_event_name`
 - `github_sha`, `github_run_id`, `github_pr_number`
 - `post_pr_comment` (bool)
+- `submit_review` (bool)
+- `inline_review_comments` (bool)
 
 All loaded from environment variables via `load_settings()`.
 
@@ -330,11 +333,13 @@ cicaddy-action v0.5.0+ supports AI-powered sub-agent delegation via cicaddy>=0.8
 **Action Inputs:**
 - `delegation_mode`: `none` (default) or `auto`
 - `max_sub_agents`: 1-10 (default: `3`)
+- `delegation_verify_findings`: `false` (default) — verify findings against codebase
 
 **Environment Variables:**
 - `DELEGATION_MODE`: `none` or `auto`
 - `MAX_SUB_AGENTS`: 1-10 (default: `3`)
-- `SUB_AGENT_MAX_ITERS`: 1-15 (default: `10`)
+- `SUB_AGENT_MAX_ITERS`: 1-15 (default: `5`)
+- `DELEGATION_VERIFY_FINDINGS`: verify findings against codebase (`true`/`false`)
 - `DELEGATION_AGENTS_DIR`: `.agents/delegation` (custom agent YAML directory)
 - `DELEGATION_AGENTS`: JSON array for inline custom agents
 - `TRIAGE_PROMPT`: Custom triage instructions

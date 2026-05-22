@@ -506,6 +506,7 @@ Please provide your comprehensive analysis in markdown format.
                 "path": file_path,
                 "body": self._format_inline_comment(finding, leak_detector=self.leak_detector),
                 "line": line,
+                "side": "RIGHT",
             }
             start_line = finding.get("start_line")
             try:
