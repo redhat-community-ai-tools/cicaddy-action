@@ -75,6 +75,8 @@ jobs:
           google_cloud_project: ${{ vars.GCP_PROJECT_ID }}
           task_file: tasks/pr_review.yml
           post_pr_comment: 'true'
+          submit_review: 'true'
+          inline_review_comments: 'true'
         env:
           DELEGATION_MODE: auto
 ```
@@ -202,6 +204,34 @@ SA key fallback, and an authentication method comparison table.
 | `max_sub_agents` | No | Maximum concurrent sub-agents, 1-10 (default: `3`) |
 | `github_token` | No | GitHub token (default: `${{ github.token }}`) |
 
+### Review Output Options
+
+The action supports three independent review output options that control how results appear on a PR. All three default to `false` and can be combined:
+
+| Option | What it does |
+|--------|-------------|
+| `post_pr_comment` | Posts (or updates) a bot comment on the PR with the full review summary. On subsequent runs the same comment is updated in place. |
+| `submit_review` | Submits a formal GitHub review (APPROVE / REQUEST_CHANGES / COMMENT) based on the AI analysis. |
+| `inline_review_comments` | Attaches AI findings as inline comments on the exact diff lines. Requires `submit_review: 'true'` since inline comments are part of the GitHub review. |
+
+**Recommended combinations:**
+
+```yaml
+# Summary comment only (simplest)
+post_pr_comment: 'true'
+
+# Summary comment + inline diff comments (recommended for most teams)
+post_pr_comment: 'true'
+submit_review: 'true'
+inline_review_comments: 'true'
+
+# Formal review with inline comments, no standalone comment
+submit_review: 'true'
+inline_review_comments: 'true'
+```
+
+> **Note:** `inline_review_comments` without `submit_review` will not post inline comments, because GitHub inline comments are attached to a review submission. Always enable both together.
+
 ## Outputs
 
 | Output | Description |
@@ -252,6 +282,8 @@ GITHUB_PR_NUMBER=42
 
 # Agent Settings
 POST_PR_COMMENT=true
+SUBMIT_REVIEW=true
+INLINE_REVIEW_COMMENTS=true
 ENABLE_LOCAL_TOOLS=true
 LOCAL_TOOLS_WORKING_DIR=.
 

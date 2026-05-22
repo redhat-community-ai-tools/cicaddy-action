@@ -51,7 +51,7 @@ inputs:
     required: false
     default: 'false'
   inline_review_comments:
-    description: 'Post AI findings as inline comments on PR diff lines (requires github-token with pull-requests: write)'
+    description: 'Post AI findings as inline comments on PR diff lines. Requires submit_review to also be enabled. (requires github-token with pull-requests: write)'
     required: false
     default: 'false'
   run_govulncheck:
