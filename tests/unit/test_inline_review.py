@@ -779,7 +779,7 @@ class TestSendNotificationsInlineReview:
 
     @pytest.mark.asyncio
     async def test_fallback_review_on_inline_failure(self):
-        """When inline review fails and submit_review is enabled, falls back to standalone review."""
+        """When inline fails and submit_review is on, falls back to standalone."""
         agent = _make_pr_agent(
             inline_review_comments=True, submit_review=True, post_pr_comment=False
         )
@@ -835,3 +835,160 @@ class TestInlineReviewSettings:
 
         settings = load_settings()
         assert settings.inline_review_comments is False
+
+
+# ---------------------------------------------------------------------------
+# _format_inline_comment: HTML escaping
+# ---------------------------------------------------------------------------
+
+
+class TestFormatInlineCommentEscaping:
+    """Test that user-controlled content is HTML-escaped."""
+
+    def test_html_in_message_is_escaped(self):
+        finding = {
+            "severity": "major",
+            "message": '<img src=x onerror="alert(1)">',
+        }
+        result = GitHubPRAgent._format_inline_comment(finding)
+        assert "<img" not in result
+        assert "&lt;img" in result
+
+    def test_html_in_suggestion_is_escaped(self):
+        finding = {
+            "severity": "minor",
+            "message": "Issue",
+            "suggestion": '<script>alert("xss")</script>',
+        }
+        result = GitHubPRAgent._format_inline_comment(finding)
+        assert "<script>" not in result
+        assert "&lt;script&gt;" in result
+
+    def test_html_in_agent_source_is_escaped(self):
+        finding = {
+            "severity": "nit",
+            "message": "Note",
+            "agent_source": '<a href="http://evil.com">click</a>',
+        }
+        result = GitHubPRAgent._format_inline_comment(finding)
+        assert "<a href" not in result
+        assert "&lt;a href" in result
+
+    def test_ampersand_in_message_is_escaped(self):
+        finding = {"severity": "minor", "message": "Use A & B"}
+        result = GitHubPRAgent._format_inline_comment(finding)
+        assert "A &amp; B" in result
+
+
+# ---------------------------------------------------------------------------
+# _post_inline_review: start_line validation
+# ---------------------------------------------------------------------------
+
+
+class TestPostInlineReviewStartLineValidation:
+    """Test that start_line is validated against diff range."""
+
+    @pytest.mark.asyncio
+    async def test_start_line_outside_diff_dropped(self):
+        """start_line outside diff range is silently dropped (single-line fallback)."""
+        agent = _make_pr_agent(inline_review_comments=True)
+        agent.platform_analyzer = MagicMock()
+
+        # Diff covers lines 10-15
+        file1 = _make_mock_file("src/main.py", "@@ -10,5 +10,6 @@\n context")
+        agent.platform_analyzer.get_pr_changed_files = AsyncMock(return_value=[file1])
+        agent.platform_analyzer.submit_review_with_comments = AsyncMock()
+
+        findings = [
+            {
+                "file": "src/main.py",
+                "line": 12,
+                "start_line": 3,  # outside diff range
+                "severity": "major",
+                "message": "Bad range",
+            },
+        ]
+        analysis_result = {"ai_analysis": "Review body"}
+
+        await agent._post_inline_review(analysis_result, findings)
+
+        comments = agent.platform_analyzer.submit_review_with_comments.call_args[1]["comments"]
+        assert len(comments) == 1
+        assert comments[0]["line"] == 12
+        assert "start_line" not in comments[0]
+
+    @pytest.mark.asyncio
+    async def test_start_line_inside_diff_preserved(self):
+        """start_line within diff range is preserved in comment."""
+        agent = _make_pr_agent(inline_review_comments=True)
+        agent.platform_analyzer = MagicMock()
+
+        # Diff covers lines 1-22
+        file1 = _make_mock_file("src/main.py", "@@ -1,20 +1,22 @@\n context")
+        agent.platform_analyzer.get_pr_changed_files = AsyncMock(return_value=[file1])
+        agent.platform_analyzer.submit_review_with_comments = AsyncMock()
+
+        findings = [
+            {
+                "file": "src/main.py",
+                "line": 15,
+                "start_line": 10,  # inside diff range
+                "severity": "major",
+                "message": "Multi-line issue",
+            },
+        ]
+        analysis_result = {"ai_analysis": "Review body"}
+
+        await agent._post_inline_review(analysis_result, findings)
+
+        comments = agent.platform_analyzer.submit_review_with_comments.call_args[1]["comments"]
+        assert len(comments) == 1
+        assert comments[0]["line"] == 15
+        assert comments[0]["start_line"] == 10
+
+
+# ---------------------------------------------------------------------------
+# send_notifications: findings=None guard
+# ---------------------------------------------------------------------------
+
+
+class TestSendNotificationsFindingsNone:
+    """Test that findings=None doesn't crash send_notifications."""
+
+    @pytest.mark.asyncio
+    async def test_findings_none_does_not_crash(self):
+        """analysis_result with findings=None should not raise."""
+        agent = _make_pr_agent(inline_review_comments=True, post_pr_comment=False)
+        agent.platform_analyzer = MagicMock()
+
+        analysis_result = {
+            "ai_analysis": "Review",
+            "findings": None,
+        }
+
+        with (
+            patch.object(GitHubPRAgent, "_post_inline_review", new_callable=AsyncMock) as mock_post,
+            patch("cicaddy.agent.base.BaseAIAgent.send_notifications", new_callable=AsyncMock),
+        ):
+            await agent.send_notifications({}, analysis_result)
+
+            # Should not call inline review (no valid findings)
+            mock_post.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_findings_missing_key_does_not_crash(self):
+        """analysis_result without findings key should not raise."""
+        agent = _make_pr_agent(inline_review_comments=True, post_pr_comment=False)
+        agent.platform_analyzer = MagicMock()
+
+        analysis_result = {
+            "ai_analysis": "Review",
+        }
+
+        with (
+            patch.object(GitHubPRAgent, "_post_inline_review", new_callable=AsyncMock) as mock_post,
+            patch("cicaddy.agent.base.BaseAIAgent.send_notifications", new_callable=AsyncMock),
+        ):
+            await agent.send_notifications({}, analysis_result)
+
+            mock_post.assert_not_called()

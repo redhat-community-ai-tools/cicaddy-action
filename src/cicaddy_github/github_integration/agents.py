@@ -1,5 +1,6 @@
 """GitHub AI Agents for PR review and task execution."""
 
+import html
 import os
 import re
 import textwrap
@@ -346,7 +347,7 @@ Please provide your comprehensive analysis in markdown format.
             )
 
         # Post PR comment if enabled (updates existing bot comment in-place)
-        post_comment = getattr(self.settings, "post_pr_comment", False)
+        post_comment = self.settings.post_pr_comment
         if post_comment and self.platform_analyzer and self.pr_number:
             try:
                 comment = self._format_pr_comment(analysis_result)
@@ -362,7 +363,7 @@ Please provide your comprehensive analysis in markdown format.
 
         # Check if inline review comments will handle the formal review
         inline_enabled = self.settings.inline_review_comments
-        findings = analysis_result.get("findings", [])
+        findings = analysis_result.get("findings") or []
         inline_findings = [f for f in findings if f.get("line") and f.get("file")]
         inline_will_post = (
             inline_enabled and inline_findings and self.platform_analyzer and self.pr_number
@@ -389,7 +390,8 @@ Please provide your comprehensive analysis in markdown format.
         if inline_enabled:
             skipped = len(findings) - len(inline_findings)
             logger.info(
-                f"Inline review: {len(inline_findings)} findings with line+file, "
+                f"Inline review for PR #{self.pr_number}: "
+                f"{len(inline_findings)} findings with line+file, "
                 f"{skipped} without (total {len(findings)})"
             )
         if inline_will_post:
@@ -438,11 +440,12 @@ Please provide your comprehensive analysis in markdown format.
             "NIT": "\U0001f535",
         }
         emoji = emoji_map.get(severity, "ℹ️")
-        body = f"{emoji} **{severity}**: {finding.get('message', 'No description provided')}"
+        message = html.escape(finding.get("message", "No description provided"))
+        body = f"{emoji} **{severity}**: {message}"
         if finding.get("suggestion"):
-            body += f"\n\n**Suggestion**: {finding['suggestion']}"
+            body += f"\n\n**Suggestion**: {html.escape(finding['suggestion'])}"
         if finding.get("agent_source"):
-            body += f"\n\n<sub>Source: {finding['agent_source']}</sub>"
+            body += f"\n\n<sub>Source: {html.escape(finding['agent_source'])}</sub>"
         return body
 
     async def _post_inline_review(
@@ -454,8 +457,6 @@ Please provide your comprehensive analysis in markdown format.
             analysis_result: Full analysis result dict.
             findings: Pre-filtered findings that have both file and line.
         """
-        from cicaddy_github.github_integration.analyzer import GitHubAnalyzer
-
         pr_files = await self.platform_analyzer.get_pr_changed_files(int(self.pr_number))
 
         # Build patch lookup: file path -> patch string
@@ -481,7 +482,11 @@ Please provide your comprehensive analysis in markdown format.
                 "line": line,
             }
             start_line = finding.get("start_line")
-            if start_line and start_line != line:
+            if (
+                start_line
+                and start_line != line
+                and GitHubAnalyzer._is_line_in_diff_range(patch, start_line)
+            ):
                 comment["start_line"] = start_line
 
             comments.append(comment)
