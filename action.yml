@@ -50,6 +50,10 @@ inputs:
     description: 'Submit a formal PR review with APPROVE or REQUEST_CHANGES based on AI analysis (requires github-token with pull-requests: write)'
     required: false
     default: 'false'
+  inline_review_comments:
+    description: 'Post AI findings as inline comments on PR diff lines (requires delegation_mode: auto and github-token with pull-requests: write)'
+    required: false
+    default: 'false'
   run_govulncheck:
     description: 'Run govulncheck for vulnerability reachability analysis (requires Go and govulncheck installed)'
     required: false

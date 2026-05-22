@@ -361,7 +361,7 @@ Please provide your comprehensive analysis in markdown format.
                 logger.debug("PR comment post traceback:", exc_info=True)
 
         # Check if inline review comments will handle the formal review
-        inline_enabled = getattr(self.settings, "inline_review_comments", False)
+        inline_enabled = self.settings.inline_review_comments
         findings = analysis_result.get("findings", [])
         inline_findings = [f for f in findings if f.get("line") and f.get("file")]
         inline_will_post = (
@@ -369,7 +369,7 @@ Please provide your comprehensive analysis in markdown format.
         )
 
         # Submit formal PR review if enabled — skip when inline review will handle it
-        submit_review = getattr(self.settings, "submit_review", False)
+        submit_review = self.settings.submit_review
         if submit_review and self.platform_analyzer and self.pr_number and not inline_will_post:
             try:
                 ai_text = analysis_result.get("ai_analysis", "")
@@ -394,6 +394,21 @@ Please provide your comprehensive analysis in markdown format.
                     f"Failed to post inline review: {self.leak_detector.sanitize_text(str(e))}"
                 )
                 logger.debug("Inline review post traceback:", exc_info=True)
+                # Fallback: submit standalone review since inline failed
+                if submit_review and self.platform_analyzer:
+                    try:
+                        ai_text = analysis_result.get("ai_analysis", "")
+                        verdict = extract_review_verdict(ai_text)
+                        review_body = self._format_review_body(analysis_result)
+                        await self.platform_analyzer.submit_pr_review(
+                            int(self.pr_number), review_body, event=verdict
+                        )
+                        logger.info(f"Submitted fallback {verdict} review on PR #{self.pr_number}")
+                    except Exception as fallback_e:
+                        logger.error(
+                            f"Fallback review also failed: "
+                            f"{self.leak_detector.sanitize_text(str(fallback_e))}"
+                        )
 
         # Send Slack notification using parent class
         await super().send_notifications(report, analysis_result)
@@ -417,7 +432,7 @@ Please provide your comprehensive analysis in markdown format.
             "NIT": "\U0001f535",
         }
         emoji = emoji_map.get(severity, "ℹ️")
-        body = f"{emoji} **{severity}**: {finding['message']}"
+        body = f"{emoji} **{severity}**: {finding.get('message', 'No description provided')}"
         if finding.get("suggestion"):
             body += f"\n\n**Suggestion**: {finding['suggestion']}"
         if finding.get("agent_source"):
@@ -466,7 +481,7 @@ Please provide your comprehensive analysis in markdown format.
             comments.append(comment)
 
         # Determine review event
-        submit_review = getattr(self.settings, "submit_review", False)
+        submit_review = self.settings.submit_review
         if submit_review:
             ai_text = analysis_result.get("ai_analysis", "")
             event = extract_review_verdict(ai_text)

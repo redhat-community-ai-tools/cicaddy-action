@@ -162,6 +162,18 @@ class TestIsLineInDiffRange:
         patch = "@@ -10,3 +10,0 @@\n-deleted line 1\n-deleted line 2\n-deleted line 3"
         assert GitHubAnalyzer._is_line_in_diff_range(patch, 10) is False
 
+    def test_string_line_number(self):
+        """String line number is coerced to int."""
+        patch = "@@ -1,3 +1,5 @@\n context"
+        assert GitHubAnalyzer._is_line_in_diff_range(patch, "3") is True
+        assert GitHubAnalyzer._is_line_in_diff_range(patch, "6") is False
+
+    def test_invalid_line_type(self):
+        """Non-numeric line type returns False."""
+        patch = "@@ -1,3 +1,5 @@\n context"
+        assert GitHubAnalyzer._is_line_in_diff_range(patch, "abc") is False
+        assert GitHubAnalyzer._is_line_in_diff_range(patch, None) is False
+
     def test_hunk_with_extra_header_text(self):
         """Hunk header with function context text is parsed correctly."""
         patch = "@@ -10,5 +10,6 @@ def my_function():\n context\n+added"
@@ -308,6 +320,12 @@ class TestFormatInlineComment:
         }
         result = GitHubPRAgent._format_inline_comment(finding)
         assert "**Suggestion**: Use try-except" in result
+
+    def test_missing_message_key(self):
+        """Finding with missing message uses fallback."""
+        finding = {"severity": "major"}
+        result = GitHubPRAgent._format_inline_comment(finding)
+        assert "No description provided" in result
 
     def test_without_suggestion(self):
         finding = {"severity": "minor", "message": "Style issue"}
@@ -758,6 +776,32 @@ class TestSendNotificationsInlineReview:
 
         # The PR comment should still have been posted
         agent.platform_analyzer.post_pr_comment.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_fallback_review_on_inline_failure(self):
+        """When inline review fails and submit_review is enabled, falls back to standalone review."""
+        agent = _make_pr_agent(
+            inline_review_comments=True, submit_review=True, post_pr_comment=False
+        )
+        agent.platform_analyzer = MagicMock()
+        agent.platform_analyzer.submit_pr_review = AsyncMock()
+
+        analysis_result = {
+            "ai_analysis": "VERDICT: APPROVE\nAll looks good.",
+            "findings": [
+                {"file": "src/main.py", "line": 5, "severity": "major", "message": "Bug"},
+            ],
+        }
+
+        with (
+            patch.object(GitHubPRAgent, "_post_inline_review", new_callable=AsyncMock) as mock_post,
+            patch("cicaddy.agent.base.BaseAIAgent.send_notifications", new_callable=AsyncMock),
+        ):
+            mock_post.side_effect = Exception("GitHub API error")
+            await agent.send_notifications({}, analysis_result)
+
+        # Fallback standalone review should have been submitted
+        agent.platform_analyzer.submit_pr_review.assert_called_once()
 
 
 # ---------------------------------------------------------------------------

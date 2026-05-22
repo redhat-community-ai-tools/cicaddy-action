@@ -307,7 +307,7 @@ class GitHubAnalyzer:
         return list(pr.get_files())
 
     @staticmethod
-    def _is_line_in_diff_range(patch: str | None, line: int) -> bool:
+    def _is_line_in_diff_range(patch: str | None, line: int | str) -> bool:
         """Check if a line number falls within any hunk range of a patch.
 
         Args:
@@ -318,6 +318,11 @@ class GitHubAnalyzer:
             True if the line is within a hunk's new-side range.
         """
         if not patch:
+            return False
+
+        try:
+            line = int(line)
+        except (ValueError, TypeError):
             return False
 
         for match in re.finditer(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", patch, re.MULTILINE):
