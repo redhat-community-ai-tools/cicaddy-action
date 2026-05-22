@@ -386,6 +386,12 @@ Please provide your comprehensive analysis in markdown format.
                 logger.debug("PR review submit traceback:", exc_info=True)
 
         # Post inline review comments if enabled
+        if inline_enabled:
+            skipped = len(findings) - len(inline_findings)
+            logger.info(
+                f"Inline review: {len(inline_findings)} findings with line+file, "
+                f"{skipped} without (total {len(findings)})"
+            )
         if inline_will_post:
             try:
                 await self._post_inline_review(analysis_result, inline_findings)
