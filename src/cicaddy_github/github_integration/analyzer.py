@@ -158,6 +158,7 @@ class GitHubAnalyzer:
         diff_parts = []
         for f in files:
             safe_name = html.escape(f.filename, quote=True)
+            diff_parts.append(f"diff --git a/{safe_name} b/{safe_name}")
             diff_parts.append(f"--- a/{safe_name}")
             diff_parts.append(f"+++ b/{safe_name}")
             if f.patch:
