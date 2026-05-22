@@ -360,9 +360,17 @@ Please provide your comprehensive analysis in markdown format.
                 )
                 logger.debug("PR comment post traceback:", exc_info=True)
 
-        # Submit formal PR review if enabled
+        # Check if inline review comments will handle the formal review
+        inline_enabled = getattr(self.settings, "inline_review_comments", False)
+        findings = analysis_result.get("findings", [])
+        inline_findings = [f for f in findings if f.get("line") and f.get("file")]
+        inline_will_post = (
+            inline_enabled and inline_findings and self.platform_analyzer and self.pr_number
+        )
+
+        # Submit formal PR review if enabled — skip when inline review will handle it
         submit_review = getattr(self.settings, "submit_review", False)
-        if submit_review and self.platform_analyzer and self.pr_number:
+        if submit_review and self.platform_analyzer and self.pr_number and not inline_will_post:
             try:
                 ai_text = analysis_result.get("ai_analysis", "")
                 verdict = extract_review_verdict(ai_text)
@@ -377,8 +385,109 @@ Please provide your comprehensive analysis in markdown format.
                 )
                 logger.debug("PR review submit traceback:", exc_info=True)
 
+        # Post inline review comments if enabled
+        if inline_will_post:
+            try:
+                await self._post_inline_review(analysis_result, inline_findings)
+            except Exception as e:
+                logger.error(
+                    f"Failed to post inline review: {self.leak_detector.sanitize_text(str(e))}"
+                )
+                logger.debug("Inline review post traceback:", exc_info=True)
+
         # Send Slack notification using parent class
         await super().send_notifications(report, analysis_result)
+
+    @staticmethod
+    def _format_inline_comment(finding: dict) -> str:
+        """Format a finding dict into a markdown inline comment body.
+
+        Args:
+            finding: Finding dict with severity, message, and optional
+                suggestion and agent_source fields.
+
+        Returns:
+            Formatted markdown string for the inline comment.
+        """
+        severity = finding.get("severity", "info").upper()
+        emoji_map = {
+            "CRITICAL": "\U0001f534",
+            "MAJOR": "\U0001f7e0",
+            "MINOR": "\U0001f7e1",
+            "NIT": "\U0001f535",
+        }
+        emoji = emoji_map.get(severity, "ℹ️")
+        body = f"{emoji} **{severity}**: {finding['message']}"
+        if finding.get("suggestion"):
+            body += f"\n\n**Suggestion**: {finding['suggestion']}"
+        if finding.get("agent_source"):
+            body += f"\n\n<sub>Source: {finding['agent_source']}</sub>"
+        return body
+
+    async def _post_inline_review(
+        self, analysis_result: dict[str, Any], findings: list[dict]
+    ) -> None:
+        """Post findings as inline review comments on the PR diff.
+
+        Args:
+            analysis_result: Full analysis result dict.
+            findings: Pre-filtered findings that have both file and line.
+        """
+        from cicaddy_github.github_integration.analyzer import GitHubAnalyzer
+
+        pr_files = await self.platform_analyzer.get_pr_changed_files(int(self.pr_number))
+
+        # Build patch lookup: file path -> patch string
+        patch_map: dict[str, str | None] = {}
+        for f in pr_files:
+            patch_map[f.filename] = f.patch
+
+        # Build inline comments, validating each line is in the diff
+        comments: list[dict] = []
+        skipped = 0
+        for finding in findings:
+            file_path = finding["file"]
+            line = finding["line"]
+            patch = patch_map.get(file_path)
+
+            if patch is None or not GitHubAnalyzer._is_line_in_diff_range(patch, line):
+                skipped += 1
+                continue
+
+            comment: dict[str, Any] = {
+                "path": file_path,
+                "body": self._format_inline_comment(finding),
+                "line": line,
+            }
+            start_line = finding.get("start_line")
+            if start_line and start_line != line:
+                comment["start_line"] = start_line
+
+            comments.append(comment)
+
+        # Determine review event
+        submit_review = getattr(self.settings, "submit_review", False)
+        if submit_review:
+            ai_text = analysis_result.get("ai_analysis", "")
+            event = extract_review_verdict(ai_text)
+        else:
+            event = "COMMENT"
+
+        # Build review body
+        review_body = self._format_review_body(analysis_result)
+
+        await self.platform_analyzer.submit_review_with_comments(
+            pr_number=int(self.pr_number),
+            body=review_body,
+            comments=comments,
+            event=event,
+        )
+
+        posted = len(comments)
+        logger.info(
+            f"Inline review: {posted} comment(s) posted, {skipped} skipped "
+            f"(not in diff range) on PR #{self.pr_number}"
+        )
 
     def _format_review_body(self, analysis_result: dict[str, Any]) -> str:
         """Format analysis results as a PR review body.
