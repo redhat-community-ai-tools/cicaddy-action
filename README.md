@@ -77,8 +77,8 @@ jobs:
           post_pr_comment: 'true'
           submit_review: 'true'
           inline_review_comments: 'true'
-        env:
-          DELEGATION_MODE: auto
+          delegation_mode: auto
+          delegation_verify_findings: 'true'
 ```
 
 > **Fork PRs**: The `pull_request` event cannot mint OIDC tokens for PRs
@@ -202,6 +202,7 @@ SA key fallback, and an authentication method comparison table.
 | `dep_review_severity_threshold` | No | Minimum semver bump to analyze: `minor` or `major` (default: `minor`) |
 | `delegation_mode` | No | Enable AI-powered sub-agent delegation: `none` (default) or `auto` |
 | `max_sub_agents` | No | Maximum concurrent sub-agents, 1-10 (default: `3`) |
+| `delegation_verify_findings` | No | Verify sub-agent findings against codebase to reduce false positives (default: `false`) |
 | `github_token` | No | GitHub token (default: `${{ github.token }}`) |
 
 ### Review Output Options
@@ -344,6 +345,7 @@ uv run cicaddy validate --env-file .env.my-review
 | `AGENT_TASKS` | No | Agent task type (e.g. `go_dep_review` for Go dependency analysis) |
 | `DELEGATION_MODE` | No | `auto` for AI-powered sub-agent delegation, `none` for single-agent (default: `none`) |
 | `MAX_SUB_AGENTS` | No | Max concurrent sub-agents for delegation, 1-10 (default: `3`) |
+| `DELEGATION_VERIFY_FINDINGS` | No | Verify sub-agent findings against codebase to reduce false positives (`true`/`false`) |
 | `SUB_AGENT_MAX_ITERS` | No | Max iterations per sub-agent, 1-15 (default: `5`) |
 | `AI_TASK_FILE` | No | Path to DSPy YAML task file for custom workflows |
 | `RUN_GOVULNCHECK` | No | Run govulncheck for reachability analysis (`true`/`false`) |

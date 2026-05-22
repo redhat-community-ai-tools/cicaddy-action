@@ -70,6 +70,10 @@ inputs:
     description: 'Maximum concurrent sub-agents for delegation (1-10, default: 3)'
     required: false
     default: '3'
+  delegation_verify_findings:
+    description: 'Verify each sub-agent finding against the actual codebase via a lightweight AI check to reduce false positives (default: false)'
+    required: false
+    default: 'false'
   github_token:
     description: 'GitHub token for API access'
     required: false
