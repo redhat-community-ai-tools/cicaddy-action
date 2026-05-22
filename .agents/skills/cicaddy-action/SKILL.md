@@ -237,7 +237,7 @@ the `safe-to-review` label. The label is auto-removed on new pushes to prevent
 TOCTOU bypasses.
 
 ```yaml
-- uses: redhat-community-ai-tools/cicaddy-action@v0.7.1
+- uses: redhat-community-ai-tools/cicaddy-action@v0.8.0
   with:
     ai_provider: gemini
     ai_model: gemini-3.5-flash
