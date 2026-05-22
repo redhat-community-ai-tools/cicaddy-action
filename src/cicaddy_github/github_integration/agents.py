@@ -440,13 +440,15 @@ Please provide your comprehensive analysis in markdown format.
             "NIT": "\U0001f535",
         }
         emoji = emoji_map.get(severity, "ℹ️")
-        message = html.escape(finding.get("message", "No description provided"))
+        message = finding.get("message", "No description provided")
         body = f"{emoji} **{severity}**: {message}"
         if finding.get("suggestion"):
-            body += f"\n\n**Suggestion**: {html.escape(finding['suggestion'])}"
+            body += f"\n\n**Suggestion**: {finding['suggestion']}"
         if finding.get("agent_source"):
             body += f"\n\n<sub>Source: {html.escape(finding['agent_source'])}</sub>"
         return body
+
+    MAX_INLINE_COMMENTS = 25
 
     async def _post_inline_review(
         self, analysis_result: dict[str, Any], findings: list[dict]
@@ -464,10 +466,16 @@ Please provide your comprehensive analysis in markdown format.
         for f in pr_files:
             patch_map[f.filename] = f.patch
 
+        severity_order = {"critical": 0, "major": 1, "minor": 2, "nit": 3}
+        sorted_findings = sorted(
+            findings,
+            key=lambda f: severity_order.get(f.get("severity", "nit").lower(), 4),
+        )
+
         # Build inline comments, validating each line is in the diff
         comments: list[dict] = []
         skipped = 0
-        for finding in findings:
+        for finding in sorted_findings:
             file_path = finding["file"]
             line = finding["line"]
             patch = patch_map.get(file_path)
@@ -490,6 +498,14 @@ Please provide your comprehensive analysis in markdown format.
                 comment["start_line"] = start_line
 
             comments.append(comment)
+            if len(comments) >= self.MAX_INLINE_COMMENTS:
+                truncated = len(sorted_findings) - skipped - self.MAX_INLINE_COMMENTS
+                if truncated > 0:
+                    logger.warning(
+                        f"Capped inline comments at {self.MAX_INLINE_COMMENTS}, "
+                        f"{truncated} lower-severity finding(s) omitted"
+                    )
+                break
 
         # Determine review event
         submit_review = self.settings.submit_review

@@ -843,26 +843,29 @@ class TestInlineReviewSettings:
 
 
 class TestFormatInlineCommentEscaping:
-    """Test that user-controlled content is HTML-escaped."""
+    """Test content handling in inline comments.
 
-    def test_html_in_message_is_escaped(self):
+    Message and suggestion are rendered as markdown by GitHub, so they
+    are NOT HTML-escaped (escaping would corrupt markdown formatting).
+    Only agent_source is escaped as defense-in-depth.
+    """
+
+    def test_message_preserves_markdown(self):
         finding = {
             "severity": "major",
-            "message": '<img src=x onerror="alert(1)">',
+            "message": "Use `foo < bar` for comparison",
         }
         result = GitHubPRAgent._format_inline_comment(finding)
-        assert "<img" not in result
-        assert "&lt;img" in result
+        assert "`foo < bar`" in result
 
-    def test_html_in_suggestion_is_escaped(self):
+    def test_suggestion_preserves_markdown(self):
         finding = {
             "severity": "minor",
             "message": "Issue",
-            "suggestion": '<script>alert("xss")</script>',
+            "suggestion": "Use `x && y` instead",
         }
         result = GitHubPRAgent._format_inline_comment(finding)
-        assert "<script>" not in result
-        assert "&lt;script&gt;" in result
+        assert "`x && y`" in result
 
     def test_html_in_agent_source_is_escaped(self):
         finding = {
@@ -874,10 +877,10 @@ class TestFormatInlineCommentEscaping:
         assert "<a href" not in result
         assert "&lt;a href" in result
 
-    def test_ampersand_in_message_is_escaped(self):
+    def test_ampersand_in_message_is_preserved(self):
         finding = {"severity": "minor", "message": "Use A & B"}
         result = GitHubPRAgent._format_inline_comment(finding)
-        assert "A &amp; B" in result
+        assert "A & B" in result
 
 
 # ---------------------------------------------------------------------------

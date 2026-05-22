@@ -11,6 +11,8 @@ from cicaddy_github.validation import validate_git_ref
 
 logger = logging.getLogger(__name__)
 
+_HUNK_HEADER_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
+
 
 class GitHubAnalyzer:
     """Analyzer for GitHub repositories using PyGithub and local git commands."""
@@ -326,7 +328,7 @@ class GitHubAnalyzer:
         except (ValueError, TypeError):
             return False
 
-        for match in re.finditer(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", patch, re.MULTILINE):
+        for match in _HUNK_HEADER_RE.finditer(patch):
             new_start = int(match.group(1))
             new_count = int(match.group(2)) if match.group(2) is not None else 1
             if new_count == 0:
